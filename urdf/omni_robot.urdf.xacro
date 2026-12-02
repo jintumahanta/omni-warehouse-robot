@@ -1,0 +1,264 @@
+<?xml version="1.0"?>
+<robot name="omni_robot" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Dimensions: keep half_length, half_width and wheel_radius equal to kinematics.py -->
+  <xacro:property name="wheel_radius" value="0.05"/>
+  <xacro:property name="wheel_width" value="0.04"/>
+  <xacro:property name="half_length" value="0.15"/>
+  <xacro:property name="half_width" value="0.15"/>
+
+  <!-- Octagonal chassis: flat-to-flat distance and height -->
+  <xacro:property name="flat" value="0.36"/>
+  <xacro:property name="side" value="${flat*0.41421356}"/>
+  <xacro:property name="chassis_h" value="0.08"/>
+  <xacro:property name="chassis_mass" value="5.0"/>
+  <xacro:property name="wheel_mass" value="0.3"/>
+
+  <material name="body_blue">
+    <color rgba="0.15 0.35 0.75 1"/>
+  </material>
+  <material name="wheel_dark">
+    <color rgba="0.1 0.1 0.1 1"/>
+  </material>
+  <material name="mark_white">
+    <color rgba="0.95 0.95 0.95 1"/>
+  </material>
+  <material name="front_green">
+    <color rgba="0.2 0.85 0.3 1"/>
+  </material>
+  <material name="lidar_orange">
+    <color rgba="0.95 0.45 0.1 1"/>
+  </material>
+
+  <!-- One slab of the octagon: a box of flat x side, rotated by yaw.
+       Four slabs (0, 45, 90, 135 degrees) together make a regular octagon. -->
+  <xacro:macro name="slab" params="yaw">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 ${yaw}"/>
+      <geometry>
+        <box size="${flat} ${side} ${chassis_h}"/>
+      </geometry>
+      <material name="body_blue"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 ${yaw}"/>
+      <geometry>
+        <box size="${flat} ${side} ${chassis_h}"/>
+      </geometry>
+    </collision>
+  </xacro:macro>
+
+  <!-- Chassis. base_link sits at wheel-axle height. +x is forward. -->
+  <link name="base_link">
+    <xacro:slab yaw="0"/>
+    <xacro:slab yaw="${pi/4}"/>
+    <xacro:slab yaw="${pi/2}"/>
+    <xacro:slab yaw="${3*pi/4}"/>
+    <inertial>
+      <mass value="${chassis_mass}"/>
+      <inertia ixx="${chassis_mass*(flat*flat + chassis_h*chassis_h)/12}" ixy="0" ixz="0"
+               iyy="${chassis_mass*(flat*flat + chassis_h*chassis_h)/12}" iyz="0"
+               izz="${chassis_mass*(2*flat*flat)/12}"/>
+    </inertial>
+  </link>
+
+  <!-- Green plate on top of the front edge, so you can see which way is forward -->
+  <link name="front_marker">
+    <visual>
+      <geometry>
+        <box size="0.05 0.12 0.006"/>
+      </geometry>
+      <material name="front_green"/>
+    </visual>
+  </link>
+  <joint name="front_marker_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="front_marker"/>
+    <origin xyz="${flat/2 - 0.045} 0 ${chassis_h/2 + 0.003}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- One omni wheel.
+       Wheel frame: y axis points radially outward (the axle), x axis is tangential.
+       sign = +1 or -1 so that a POSITIVE joint speed always drives the robot the way
+       kinematics.py expects. -->
+  <xacro:macro name="wheel" params="name x y yaw sign">
+    <link name="wheel_${name}_link">
+      <visual>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry>
+          <cylinder radius="${wheel_radius}" length="${wheel_width}"/>
+        </geometry>
+        <material name="wheel_dark"/>
+      </visual>
+      <visual>
+        <!-- short axle stub joining the wheel to the chassis flat -->
+        <origin xyz="0 ${-(wheel_width/2 + 0.006)} 0" rpy="${pi/2} 0 0"/>
+        <geometry>
+          <cylinder radius="0.012" length="0.016"/>
+        </geometry>
+        <material name="wheel_dark"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry>
+          <cylinder radius="${wheel_radius}" length="${wheel_width}"/>
+        </geometry>
+      </collision>
+      <inertial>
+        <mass value="${wheel_mass}"/>
+        <inertia ixx="${wheel_mass*(3*wheel_radius*wheel_radius + wheel_width*wheel_width)/12}" ixy="0" ixz="0"
+                 iyy="${wheel_mass*wheel_radius*wheel_radius/2}" iyz="0"
+                 izz="${wheel_mass*(3*wheel_radius*wheel_radius + wheel_width*wheel_width)/12}"/>
+      </inertial>
+    </link>
+    <joint name="wheel_${name}_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="wheel_${name}_link"/>
+      <origin xyz="${x} ${y} 0" rpy="0 0 ${yaw}"/>
+      <axis xyz="0 ${sign} 0"/>
+    </joint>
+
+    <!-- White spoke, 1 mm proud of both wheel faces, so the spin is visible -->
+    <link name="wheel_${name}_mark">
+      <visual>
+        <origin xyz="${wheel_radius/2} 0 0" rpy="0 0 0"/>
+        <geometry>
+          <box size="${wheel_radius*0.95} ${wheel_width + 0.002} 0.006"/>
+        </geometry>
+        <material name="mark_white"/>
+      </visual>
+    </link>
+    <joint name="wheel_${name}_mark_joint" type="fixed">
+      <parent link="wheel_${name}_link"/>
+      <child link="wheel_${name}_mark"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- X layout. Each wheel frame is the previous one rotated by 90 degrees,
+       so the four frames look identical from above. -->
+  <xacro:wheel name="fl" x="${half_length}"  y="${half_width}"  yaw="${-pi/4}"   sign="1"/>
+  <xacro:wheel name="fr" x="${half_length}"  y="${-half_width}" yaw="${-3*pi/4}" sign="-1"/>
+  <xacro:wheel name="rl" x="${-half_length}" y="${half_width}"  yaw="${pi/4}"    sign="1"/>
+  <xacro:wheel name="rr" x="${-half_length}" y="${-half_width}" yaw="${3*pi/4}"  sign="-1"/>
+
+  <!-- ================= Sensors (geometry) =================
+       lidar_link: scan plane 7.5 cm above base_link, i.e. above the chassis (top at 4 cm)
+       and the wheels (top at 5 cm), so the beams never hit the robot itself.
+       imu_link: at the centre of the base. -->
+  <link name="lidar_link">
+    <visual>
+      <origin xyz="0 0 -0.035" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.04" length="0.06"/>
+      </geometry>
+      <material name="lidar_orange"/>
+    </visual>
+  </link>
+  <joint name="lidar_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lidar_link"/>
+    <origin xyz="0 0 0.075" rpy="0 0 0"/>
+  </joint>
+
+  <link name="imu_link"/>
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ================= Gazebo (Option A) =================
+       The base is moved by VelocityControl (body-frame Twist from kinematics_node).
+       Each wheel is spun by its own JointController so the wheels turn in sync.
+       Wheel friction is ~0 because the base is driven directly: a real omni wheel
+       slides freely along its rollers, and ground friction would only fight that. -->
+  <xacro:macro name="wheel_gz" params="name">
+    <gazebo reference="wheel_${name}_link">
+      <mu1>0.0</mu1>
+      <mu2>0.0</mu2>
+    </gazebo>
+    <gazebo>
+      <plugin filename="gz-sim-joint-controller-system"
+              name="gz::sim::systems::JointController">
+        <joint_name>wheel_${name}_joint</joint_name>
+        <topic>/model/omni_robot/joint/wheel_${name}_joint/cmd_vel</topic>
+      </plugin>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:wheel_gz name="fl"/>
+  <xacro:wheel_gz name="fr"/>
+  <xacro:wheel_gz name="rl"/>
+  <xacro:wheel_gz name="rr"/>
+
+  <gazebo>
+    <plugin filename="gz-sim-velocity-control-system"
+            name="gz::sim::systems::VelocityControl"/>
+
+    <!-- ground-truth odometry + odom->base_link transform (planar) -->
+    <plugin filename="gz-sim-odometry-publisher-system"
+            name="gz::sim::systems::OdometryPublisher">
+      <odom_frame>odom</odom_frame>
+      <robot_base_frame>base_link</robot_base_frame>
+      <dimensions>2</dimensions>
+      <odom_publish_frequency>50</odom_publish_frequency>
+    </plugin>
+
+    <plugin filename="gz-sim-joint-state-publisher-system"
+            name="gz::sim::systems::JointStatePublisher"/>
+  </gazebo>
+
+  <!-- ================= Sensors (Gazebo) ================= -->
+  <gazebo reference="lidar_link">
+    <sensor name="lidar" type="gpu_lidar">
+      <gz_frame_id>lidar_link</gz_frame_id>
+      <topic>/scan</topic>
+      <update_rate>10</update_rate>
+      <always_on>true</always_on>
+      <visualize>false</visualize>
+      <lidar>
+        <scan>
+          <horizontal>
+            <samples>720</samples>
+            <resolution>1</resolution>
+            <min_angle>-3.14159</min_angle>
+            <max_angle>3.14159</max_angle>
+          </horizontal>
+        </scan>
+        <range>
+          <min>0.12</min>
+          <max>10.0</max>
+          <resolution>0.01</resolution>
+        </range>
+        <noise>
+          <type>gaussian</type>
+          <mean>0.0</mean>
+          <stddev>0.005</stddev>
+        </noise>
+      </lidar>
+    </sensor>
+  </gazebo>
+
+  <gazebo reference="imu_link">
+    <sensor name="imu" type="imu">
+      <gz_frame_id>imu_link</gz_frame_id>
+      <topic>/imu</topic>
+      <update_rate>100</update_rate>
+      <always_on>true</always_on>
+      <imu>
+        <angular_velocity>
+          <x><noise type="gaussian"><mean>0.0</mean><stddev>0.0002</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0.0</mean><stddev>0.0002</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0.0</mean><stddev>0.0002</stddev></noise></z>
+        </angular_velocity>
+        <linear_acceleration>
+          <x><noise type="gaussian"><mean>0.0</mean><stddev>0.017</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0.0</mean><stddev>0.017</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0.0</mean><stddev>0.017</stddev></noise></z>
+        </linear_acceleration>
+      </imu>
+    </sensor>
+  </gazebo>
+
+</robot>
